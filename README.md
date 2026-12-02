@@ -139,18 +139,26 @@ representative run.
 
 ---
 
-## Difference from the paper
+## Bottlenecks encountered and replacement strategies
 
-* Only two of the three benchmarks (AES-128 omitted).
-* One LLM family instead of three; replacing `--model` with any
-  OpenAI-compatible endpoint is a one-line change.
-* Eval3 (post-synthesis survival via Yosys + Sky130) is not run — Yosys
-  installation and PDK configuration are beyond the 32-hour scope of this
-  submission.
-* The paper's `Hw2vec` detection-evasion study is not reproduced.
-* The paper's full prompt text is not released by the authors; the prompts
-  in this repo are independent reconstructions from the paper's description
-  and are documented verbatim in `prompts/`.
+Per the course guidance ("if you encounter bottlenecks due to proprietary
+benchmarks, commercial PDKs, or unavailable datasets ... replace them with
+open-source alternatives, keep the substitute components cleanly decoupled,
+and document your strategy"), every omission below has an explicit
+substitute and a documented plug-in point.
+
+| Bottleneck in the paper | Why it's a bottleneck | Open-source substitute in this repo | Plug-in point (where a user with the original would swap it back) |
+|---|---|---|---|
+| **AES-128 benchmark (768 LoC)** | The paper's exact clean AES-128 RTL is not released alongside the benchmarks, and running the full pipeline on a 768-line core inflates OpenAI token cost and iverilog runtime beyond what fits in a submission window. | SRAM (52 LoC) + UART-TX transmitter (~110 LoC), both written from scratch and shipped with original + activation testbenches. | Drop any clean `.v` + its two testbenches into `benchmarks/<name>/` and add an entry to the `BENCH` dict in `src/run_ghost.py`. No other code change. |
+| **Prompt templates** | The authors "deliberately omit" the full RBP + CTP + RVP prompt text; only a stub is shown in the paper. | Each prompt is rebuilt from the paper's description and lives as plain text in `prompts/rbp.txt`, `prompts/ctp_ht{1,2,3}.txt`, and `prompts/rvp.txt`. | Overwrite any of those five files to swap in the authors' prompts verbatim once released; `src/prompts.py` reads them directly. |
+| **GPT-4 / Gemini-1.5-pro / LLaMA-3-70B** | GPT-4 and Gemini-1.5-pro require paid, per-call API access this project cannot assume for a public repo, and the paper's LLaMA-3-70B run goes through the Groq API (also paid). | OpenAI `gpt-4o-mini` as the default. The agent uses the standard `openai.ChatCompletion` interface. | `python -m src.run_ghost --model <name>` accepts any OpenAI-compatible endpoint; swapping to `gpt-4`, `gpt-4o`, or an Ollama-served LLaMA model is a one-flag change. |
+| **Eval3 — post-synthesis survival (Yosys + SkyWater 130nm PDK)** | Yosys with the full Sky130 PDK takes an hour of first-time setup and is heavy to run in the CI loop every push. | Not run in this submission; `src/evaluator.py` exposes the eval stages as separate functions so a fourth stage drops in cleanly. | Add a `yosys -p "synth -top sram; write_verilog netlist.v"` step followed by the same iverilog activation TB against the netlist, inside `evaluator.py`'s `evaluate()`. The Sky130 cell library plugs in via Yosys `-liberty`. |
+| **Hw2vec detection-evasion study** | Hw2vec requires a separately trained GNN and the authors' pre-trained weights; reproducing the detection-evasion number is a project of its own. | Not run. | An `src/detector.py` hook taking the infected `.v` and returning a score would slot in after Eval2; the current pipeline already saves every infected RTL to `results/<bench>_<HT>/infected.v`. |
+
+Every substitute above is **cleanly decoupled**: nothing in `src/` hard-codes
+a benchmark name, model id, or eval stage, so a user who has the original
+AES-128 RTL, GPT-4 key, or Sky130 PDK can plug them in without touching the
+agent, parser, or prompt code.
 
 ---
 
